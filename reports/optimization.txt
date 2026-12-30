@@ -1,0 +1,157 @@
+   ┌─table──────────┬─active_parts─┬─partitions_count─┬─total_rows─┬─disk_size──┐
+1. │ campaign_kpi   │            3 │                3 │        540 │ 33.65 KiB  │
+2. │ campaigns      │            1 │                1 │          6 │ 2.54 KiB   │
+3. │ channels       │            1 │                1 │          5 │ 1.24 KiB   │
+4. │ raw_ads_events │            3 │                3 │      58321 │ 363.43 KiB │
+   └────────────────┴──────────────┴──────────────────┴────────────┴────────────┘
+   ┌─table──────────┬─partition─┬─parts_count─┬─total_rows─┬─disk_size──┐
+1. │ campaign_kpi   │ 202610    │           1 │        186 │ 11.52 KiB  │
+2. │ campaign_kpi   │ 202611    │           1 │        180 │ 11.22 KiB  │
+3. │ campaign_kpi   │ 202612    │           1 │        174 │ 10.90 KiB  │
+4. │ campaigns      │ tuple()   │           1 │          6 │ 2.54 KiB   │
+5. │ channels       │ tuple()   │           1 │          5 │ 1.24 KiB   │
+6. │ raw_ads_events │ 202610    │           1 │      20096 │ 124.96 KiB │
+7. │ raw_ads_events │ 202611    │           1 │      19439 │ 121.16 KiB │
+8. │ raw_ads_events │ 202612    │           1 │      18786 │ 117.31 KiB │
+   └────────────────┴───────────┴─────────────┴────────────┴────────────┘
+   ┌─statement────────────────────────────────────────────────────────────────┐
+1. │ CREATE TABLE ad_analytics.raw_ads_events                                ↴│
+   │↳(                                                                       ↴│
+   │↳    `event_id` UInt64,                                                  ↴│
+   │↳    `event_date` Date,                                                  ↴│
+   │↳    `campaign_id` UInt32,                                               ↴│
+   │↳    `channel_id` UInt32,                                                ↴│
+   │↳    `event_type` Enum8('impression' = 1, 'click' = 2, 'conversion' = 3),↴│
+   │↳    `cost` Decimal(14, 2),                                              ↴│
+   │↳    `revenue` Decimal(14, 2),                                           ↴│
+   │↳    `device` LowCardinality(String),                                    ↴│
+   │↳    `country` LowCardinality(String)                                    ↴│
+   │↳)                                                                       ↴│
+   │↳ENGINE = MergeTree                                                      ↴│
+   │↳PARTITION BY toYYYYMM(event_date)                                       ↴│
+   │↳ORDER BY (campaign_id, event_date, channel_id, event_id)                ↴│
+   │↳TTL event_date + toIntervalDay(180)                                     ↴│
+   │↳SETTINGS index_granularity = 8192                                        │
+   └──────────────────────────────────────────────────────────────────────────┘
+   ┌─statement──────────────────────────────────────┐
+1. │ CREATE TABLE ad_analytics.campaign_kpi        ↴│
+   │↳(                                             ↴│
+   │↳    `campaign_id` UInt32,                     ↴│
+   │↳    `event_date` Date,                        ↴│
+   │↳    `channel_id` UInt32,                      ↴│
+   │↳    `impressions` UInt64,                     ↴│
+   │↳    `clicks` UInt64,                          ↴│
+   │↳    `conversions` UInt64,                     ↴│
+   │↳    `spend` Decimal(18, 2),                   ↴│
+   │↳    `revenue` Decimal(18, 2),                 ↴│
+   │↳    `ctr` Nullable(Float64),                  ↴│
+   │↳    `cvr` Nullable(Float64),                  ↴│
+   │↳    `cpa` Nullable(Float64),                  ↴│
+   │↳    `roi` Nullable(Float64)                   ↴│
+   │↳)                                             ↴│
+   │↳ENGINE = MergeTree                            ↴│
+   │↳PARTITION BY toYYYYMM(event_date)             ↴│
+   │↳ORDER BY (campaign_id, event_date, channel_id)↴│
+   │↳TTL event_date + toIntervalDay(180)           ↴│
+   │↳SETTINGS index_granularity = 8192              │
+   └────────────────────────────────────────────────┘
+   ┌─explain────────────────────────────────────────────┐
+1. │ Output: sum(cost), sum(revenue)                    │
+2. │                                                    │
+3. │ Aggregating                                        │
+4. │ │  Keys:                                           │
+5. │ │  Aggregates: sum(cost), sum(revenue)             │
+6. │ │  Skip merging: 0                                 │
+7. │ └──ReadFromPreparedSource (_statistics_projection) │
+   └────────────────────────────────────────────────────┘
+    ┌─explain──────────────────────────────────────────────────────────────────────────────────────────────────────┐
+ 1. │ Output: sum(cost), sum(revenue)                                                                              │
+ 2. │                                                                                                              │
+ 3. │ Aggregating                                                                                                  │
+ 4. │ │  Keys:                                                                                                     │
+ 5. │ │  Aggregates: sum(cost), sum(revenue)                                                                       │
+ 6. │ │  Skip merging: 0                                                                                           │
+ 7. │ └──ReadFromMergeTree (ad_analytics.raw_ads_events)                                                           │
+ 8. │       Read type: Default                                                                                     │
+ 9. │       Parts: 1 | Granules: 2                                                                                 │
+10. │       Output: cost, revenue                                                                                  │
+11. │       Prewhere filter                                                                                        │
+12. │       Prewhere filter column:  event_date < '2027-01-01' AND event_date >= '2026-12-01'                      │
+13. │       Indexes:                                                                                               │
+14. │         Min-Max                                                                                              │
+15. │           Keys:                                                                                              │
+16. │             event_date                                                                                       │
+17. │           Condition: and((event_date in (-Inf, 20818]), (event_date in [20788, +Inf)))                       │
+18. │           Parts: 1/3                                                                                         │
+19. │           Granules: 2/6                                                                                      │
+20. │         Partition                                                                                            │
+21. │           Keys:                                                                                              │
+22. │             toYYYYMM(event_date)                                                                             │
+23. │           Condition: and((toYYYYMM(event_date) in (-Inf, 202612]), (toYYYYMM(event_date) in [202612, +Inf))) │
+24. │           Parts: 1/1                                                                                         │
+25. │           Granules: 2/2                                                                                      │
+26. │         PrimaryKey                                                                                           │
+27. │           Keys:                                                                                              │
+28. │             event_date                                                                                       │
+29. │           Condition: and((event_date in (-Inf, 20818]), (event_date in [20788, +Inf)))                       │
+30. │           Parts: 1/1                                                                                         │
+31. │           Granules: 2/2                                                                                      │
+32. │           Search Algorithm: generic exclusion search                                                         │
+33. │         Ranges: 1                                                                                            │
+    └──────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+    ┌─explain──────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+ 1. │ Output: sum(cost), sum(revenue)                                                                                      │
+ 2. │                                                                                                                      │
+ 3. │ Aggregating                                                                                                          │
+ 4. │ │  Keys:                                                                                                             │
+ 5. │ │  Aggregates: sum(cost), sum(revenue)                                                                               │
+ 6. │ │  Skip merging: 0                                                                                                   │
+ 7. │ └──ReadFromMergeTree (ad_analytics.raw_ads_events)                                                                   │
+ 8. │       Read type: Default                                                                                             │
+ 9. │       Parts: 1 | Granules: 1                                                                                         │
+10. │       Output: cost, revenue                                                                                          │
+11. │       Prewhere filter                                                                                                │
+12. │       Prewhere filter column:  campaign_id = 1 AND event_date < '2027-01-01' AND event_date >= '2026-12-01'          │
+13. │       Indexes:                                                                                                       │
+14. │         Min-Max                                                                                                      │
+15. │           Keys:                                                                                                      │
+16. │             event_date                                                                                               │
+17. │           Condition: and((event_date in (-Inf, 20818]), (event_date in [20788, +Inf)))                               │
+18. │           Parts: 1/3                                                                                                 │
+19. │           Granules: 2/6                                                                                              │
+20. │         Partition                                                                                                    │
+21. │           Keys:                                                                                                      │
+22. │             toYYYYMM(event_date)                                                                                     │
+23. │           Condition: and((toYYYYMM(event_date) in (-Inf, 202612]), (toYYYYMM(event_date) in [202612, +Inf)))         │
+24. │           Parts: 1/1                                                                                                 │
+25. │           Granules: 2/2                                                                                              │
+26. │         PrimaryKey                                                                                                   │
+27. │           Keys:                                                                                                      │
+28. │             campaign_id                                                                                              │
+29. │             event_date                                                                                               │
+30. │           Condition: and((event_date in (-Inf, 20818]), and((event_date in [20788, +Inf)), (campaign_id in [1, 1]))) │
+31. │           Parts: 1/1                                                                                                 │
+32. │           Granules: 1/2                                                                                              │
+33. │           Search Algorithm: binary search                                                                            │
+34. │         Ranges: 1                                                                                                    │
+    └──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+   ┌─campaign_id─┬─impressions─┬─clicks─┬─conversions─┬────spend─┬─revenue─┐
+1. │           1 │        9000 │   1170 │         216 │ 14587.13 │  142067 │
+2. │           2 │        9000 │    900 │         144 │    10999 │   93417 │
+3. │           3 │        9000 │    720 │         120 │  9004.14 │   77013 │
+4. │           4 │        9000 │    540 │          72 │  6580.36 │   48874 │
+5. │           5 │        9000 │    360 │          48 │  4455.34 │   29916 │
+6. │           6 │        9000 │     23 │           8 │   300.96 │    5476 │
+   └─────────────┴─────────────┴────────┴─────────────┴──────────┴─────────┘
+   ┌─campaign_id─┬─total_impressions─┬─total_clicks─┬─total_conversions─┬─total_spend─┬─total_revenue─┐
+1. │           1 │              9000 │         1170 │               216 │    14587.13 │        142067 │
+2. │           2 │              9000 │          900 │               144 │       10999 │         93417 │
+3. │           3 │              9000 │          720 │               120 │     9004.14 │         77013 │
+4. │           4 │              9000 │          540 │                72 │     6580.36 │         48874 │
+5. │           5 │              9000 │          360 │                48 │     4455.34 │         29916 │
+6. │           6 │              9000 │           23 │                 8 │      300.96 │          5476 │
+   └─────────────┴───────────────────┴──────────────┴───────────────────┴─────────────┴───────────────┘
+   ┌─log_comment─────────┬─query_duration_ms─┬─read_rows─┬─read_size──┬─memory─────┐
+1. │ ad_optimization_kpi │                 3 │       540 │ 23.20 KiB  │ 280.80 KiB │
+2. │ ad_optimization_raw │                 3 │     58321 │ 746.96 KiB │ 1.16 MiB   │
+   └─────────────────────┴───────────────────┴───────────┴────────────┴────────────┘
